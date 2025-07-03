@@ -1,0 +1,47 @@
+#include <SoftwareSerial.h>
+
+#define ZIGBEE_RX 4  // Arduino receives data from CC2530 TX
+#define ZIGBEE_TX 5  // Arduino sends data to CC2530 RX
+#define OPEN_CAR_LED 6  // LED for "open car"
+#define LOCK_CAR_LED 7  // LED for "lock car"
+#define SIGNAL_TIMEOUT 5000  // Timeout for no signal (ms)
+
+SoftwareSerial zigbeeSerial(ZIGBEE_RX, ZIGBEE_TX);
+
+unsigned long lastSignalTime = 0;  // Timestamp of last received signal
+
+void setup() {
+  Serial.begin(9600);           // For debugging
+  zigbeeSerial.begin(9600);     // Zigbee communication
+  pinMode(OPEN_CAR_LED, OUTPUT);
+  pinMode(LOCK_CAR_LED, OUTPUT);
+  digitalWrite(OPEN_CAR_LED, LOW);
+  digitalWrite(LOCK_CAR_LED, LOW);
+  Serial.println("Receiver ready");
+  lastSignalTime = millis();    // Initialize timestamp
+}
+
+void loop() {
+  if (zigbeeSerial.available()) {
+    String command = zigbeeSerial.readStringUntil('\n');
+    command.trim();
+    lastSignalTime = millis();  // Update timestamp on signal receipt
+    if (command == "MO_CUA") {
+      digitalWrite(OPEN_CAR_LED, HIGH);
+      Serial.println("Received MO_CUA - Open car light ON");
+      delay(1000);  // Keep on for 1 second
+      digitalWrite(OPEN_CAR_LED, LOW);
+    } else if (command == "KHOA_CUA") {
+      digitalWrite(LOCK_CAR_LED, HIGH);
+      Serial.println("Received KHOA_CUA - Lock car light ON");
+      delay(1000);  // Keep on for 1 second
+      digitalWrite(LOCK_CAR_LED, LOW);
+    } else {
+      Serial.print("Unknown command received: ");
+      Serial.println(command);
+    }
+  } else if (millis() - lastSignalTime > SIGNAL_TIMEOUT) {
+    Serial.println("No signal received from transmitter");
+    lastSignalTime = millis();  // Reset timestamp to avoid spamming
+  }
+}

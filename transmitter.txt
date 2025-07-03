@@ -1,0 +1,99 @@
+#include <SoftwareSerial.h>
+
+#define ZIGBEE_RX 4  // Arduino receives data from CC2530 TX
+#define ZIGBEE_TX 5  // Arduino sends data to CC2530 RX
+SoftwareSerial zigbeeSerial(ZIGBEE_RX, ZIGBEE_TX);
+
+const int openCarPin = 2;  // Connected to pulse source for "open car"
+const int lockCarPin = 3;  // Connected to pulse source for "lock car"
+const int pulseCountRequired = 5;  // Number of pulses to detect
+const unsigned long pulseTimeout = 12000;  // Timeout for entire pulse train (ms)
+const unsigned long lockoutPeriod = 10000; // Lockout after action (ms)
+const unsigned long debounceDelay = 200;   // Debounce delay (ms)
+volatile int openCarPulseCount = 0;
+volatile int lockCarPulseCount = 0;
+volatile unsigned long lastPulseTime = 0;
+volatile bool actionInProgress = false;
+
+void setup() {
+  pinMode(openCarPin, INPUT_PULLUP);  // Input with internal pull-up
+  pinMode(lockCarPin, INPUT_PULLUP);  // Input with internal pull-up
+  pinMode(13, OUTPUT);                // Onboard LED for testing
+  digitalWrite(13, LOW);              // LED off initially
+
+  // Attach interrupts to detect rising edges
+  attachInterrupt(digitalPinToInterrupt(openCarPin), openCarPulse, RISING);
+  attachInterrupt(digitalPinToInterrupt(lockCarPin), lockCarPulse, RISING);
+
+  Serial.begin(9600);                 // For debugging
+  zigbeeSerial.begin(9600);           // Zigbee communication
+  Serial.println("System started");
+}
+
+void openCarPulse() {
+  static unsigned long lastInterruptTime = 0;
+  unsigned long currentTime = millis();
+  if (currentTime - lastInterruptTime < debounceDelay || actionInProgress) return; // Debounce and lockout
+  if (currentTime - lastPulseTime > pulseTimeout) {
+    openCarPulseCount = 0;  // Reset if pulses are too far apart
+    Serial.println("Open car pulse count reset due to timeout");
+  }
+  openCarPulseCount++;
+  lastPulseTime = currentTime;
+  lastInterruptTime = currentTime;
+  Serial.print("Open car pulse detected, count: ");
+  Serial.println(openCarPulseCount);
+}
+
+void lockCarPulse() {
+  static unsigned long lastInterruptTime = 0;
+  unsigned long currentTime = millis();
+  if (currentTime - lastInterruptTime < debounceDelay || actionInProgress) return; // Debounce and lockout
+  if (currentTime - lastPulseTime > pulseTimeout) {
+    lockCarPulseCount = 0;  // Reset if pulses are too far apart
+    Serial.println("Lock car pulse count reset due to timeout");
+  }
+  lockCarPulseCount++;
+  lastPulseTime = currentTime;
+  lastInterruptTime = currentTime;
+  Serial.print("Lock car pulse detected, count: ");
+  Serial.println(lockCarPulseCount);
+}
+
+void loop() {
+  if (actionInProgress) return;  // Skip processing during lockout
+
+  // Check for "open car" action
+  if (openCarPulseCount >= pulseCountRequired) {
+    actionInProgress = true;  // Start lockout
+    zigbeeSerial.println("MO_CUA");  // Send Zigbee command
+    Serial.println("5 pulses detected - Sent MO_CUA via Zigbee");
+    digitalWrite(13, HIGH);   // Optional: simulate with LED
+    delay(100);               // Simulate action duration
+    digitalWrite(13, LOW);
+    openCarPulseCount = 0;    // Reset count
+    delay(lockoutPeriod);     // Wait during lockout
+    actionInProgress = false; // End lockout
+  } else if (openCarPulseCount > 0 && millis() - lastPulseTime > pulseTimeout) {
+    Serial.print("Incomplete open car pulses: ");
+    Serial.println(openCarPulseCount);
+    openCarPulseCount = 0;    // Reset incomplete count
+  }
+
+  // Check for "lock car" action
+  if (lockCarPulseCount >= pulseCountRequired) {
+    actionInProgress = true;  // Start lockout
+    zigbeeSerial.println("KHOA_CUA");  // Send Zigbee command
+    Serial.println("5 pulses detected - Sent KHOA_CUA via Zigbee");
+    digitalWrite(13, HIGH);   // Optional: simulate with LED
+    delay(100);               // Simulate action duration
+    digitalWrite(13, LOW);
+    lockCarPulseCount = 0;    // Reset count
+    delay(lockoutPeriod);     // Wait during lockout
+    actionInProgress = false; // End lockout
+  } else if (lockCarPulseCount > 0 && millis() - lastPulseTime > pulseTimeout) {
+    Serial.print("Incomplete lock car pulses: ");
+    Serial.println(lockCarPulseCount);
+    lockCarPulseCount = 0;    // Reset incomplete count
+  }
+}
